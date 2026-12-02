@@ -224,6 +224,18 @@ textarea:focus { border-color: #7165df; box-shadow: 0 0 0 3px rgba(113, 101, 223
 .composer-footer span { color: #969cad; font-size: 9px; }
 .composer-footer button { color: white; background: #5d51d3; border: 0; border-radius: 9px; padding: 8px 14px; font-size: 11px; font-weight: 850; }
 .composer-footer button:disabled { cursor: not-allowed; opacity: .45; }
+.composer.drag-active { border-color: #7165df; box-shadow: 0 0 0 3px rgba(113, 101, 223, .18); }
+.composer-attach { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.composer-footer .attach-button { color: #5145bb; background: white; border: 1px solid #d7daea; padding: 6px 9px; font-size: 10px; font-weight: 750; }
+.attachment-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; white-space: normal; }
+.attachment-chips li { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 6px; color: #35405f; background: #f4f5fb; border: 1px solid #e0e3ef; border-radius: 8px; font-size: 10px; }
+.message.user .attachment-chips { margin-top: 8px; justify-content: flex-end; }
+.message.user .attachment-chips li { color: white; background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .25); }
+.attachment-chips img { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; }
+.attachment-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 4px; background: rgba(93, 82, 206, .12); font-size: 8px; font-weight: 850; }
+.attachment-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-chips small { opacity: .7; }
+.attachment-chips button { padding: 0 3px; color: inherit; background: none; border: 0; font-size: 13px; line-height: 1; cursor: pointer; }
 .privacy-footer { margin: 13px 16px 0; color: #9298aa; text-align: center; font-size: 9px; }
 
 .bulk-workspace { margin: 10px 16px; padding: 10px; border: 1px solid #e4e6ee; border-radius: 9px; background: #fafbfe; color: #525b75; font-size: 11px; overflow-wrap: anywhere; }

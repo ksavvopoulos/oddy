@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { ClipboardEvent, DragEvent, FormEvent } from 'react';
 import { version } from '../../package.json';
 import { TranscriptMessage } from './TranscriptMessage';
 import { BulkWorkspace } from './BulkWorkspace';
+import { AttachmentChips } from './AttachmentChips';
+import {
+  ATTACHMENT_ACCEPT,
+  MAX_ATTACHMENTS,
+  mergeAttachments,
+  readAttachments,
+  releaseStaleAttachments,
+  type ChatAttachment
+} from '../../lib/attachments';
 import type { BulkJobSummary } from '../../lib/bulk/contracts';
 import {
   clearConversations,
@@ -16,6 +25,7 @@ import {
 import {
   conversationMessages,
   restoreConversation,
+  transcriptForStorage,
   type StoredTranscriptItem as TranscriptItem,
   type ConversationRequestContext
 } from '../../lib/conversation-model';
@@ -48,6 +58,18 @@ export function App() {
   const [includeContext, setIncludeContext] = useState(true);
   const [allowSkillManagement, setAllowSkillManagement] = useState(false);
   const [question, setQuestion] = useState('');
+  // Attachments and their own error live in one state value so a functional update can
+  // merge concurrent reads and report limits without touching unrelated panel errors.
+  const [composerFiles, setComposerFiles] = useState<{
+    attachments: ChatAttachment[];
+    error?: string;
+  }>({ attachments: [] });
+  const attachments = composerFiles.attachments;
+  // Number of file reads in flight; Send waits for them so a file never lands on a later message.
+  const [readingFiles, setReadingFiles] = useState(0);
+  const clearAttachments = () => setComposerFiles({ attachments: [] });
+  const [dragActive, setDragActive] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [transcript, setTranscript] = useState<TranscriptItem[]>([]);
   const [loadingContext, setLoadingContext] = useState(true);
   const [sending, setSending] = useState(false);
@@ -112,6 +134,7 @@ export function App() {
     setSkillChangeApprovals({});
     setBulkJobApprovals({});
     setQuestion('');
+    clearAttachments();
     setActiveSkill(undefined);
     setSkillInputValues({});
     setConversationId(crypto.randomUUID());
@@ -143,6 +166,7 @@ export function App() {
       setConversationId(stored.id);
       setConversationCreatedAt(stored.createdAt);
       setQuestion('');
+      clearAttachments();
       setActiveSkill(undefined);
       setSkillInputValues({});
       setHistoryOpen(false);
@@ -276,7 +300,7 @@ export function App() {
         environmentName: conversationContext.current.environmentName,
         environmentOrigin: conversationContext.current.origin,
         tableLogicalName: conversationContext.current.tableLogicalName,
-        transcript,
+        transcript: transcriptForStorage(transcript),
         mutationApprovals,
         flowChangeApprovals,
         schemaChangeApprovals,
@@ -343,7 +367,8 @@ export function App() {
   const sendPrompt = async (
     prompt: string,
     skillRun?: OddySkillRun,
-    continuationRequest?: ConversationRequestContext
+    continuationRequest?: ConversationRequestContext,
+    promptAttachments: ChatAttachment[] = []
   ) => {
     if (!prompt || !settings || busy || activeRequestId.current) return;
     skillRun = continuationRequest?.skillRun || skillRun;
@@ -383,9 +408,10 @@ export function App() {
         id: crypto.randomUUID(),
         role: 'user',
         content: prompt,
+        ...(promptAttachments.length ? { attachments: promptAttachments } : {}),
         requestContext
       };
-      setTranscript((current) => [...current, userItem]);
+      setTranscript((current) => releaseStaleAttachments([...current, userItem]));
     }
 
     try {
@@ -397,7 +423,8 @@ export function App() {
         prompt,
         suppliedContext,
         suppliedContext ? fieldsToSend : [],
-        history
+        history,
+        promptAttachments
       );
       const result = await sendExtensionMessage<LlmResponse>({
         type: 'LLM_CHAT',
@@ -492,14 +519,54 @@ export function App() {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    const prompt = question.trim();
-    if (!prompt || !settings || busy) return;
+    const prompt =
+      question.trim() || (attachments.length ? 'Please review the attached file(s).' : '');
+    if (!prompt || !settings || busy || readingFiles > 0) return;
     if (!configured) {
       setError('Configure Azure OpenAI before sending a request.');
       return;
     }
+    const sent = attachments;
     setQuestion('');
-    void sendPrompt(prompt);
+    clearAttachments();
+    void sendPrompt(prompt, undefined, undefined, sent);
+  };
+
+  const attachFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    // Read first, then merge into the latest selection: concurrent pastes/drops and chip
+    // removals during a read are preserved, and limits are re-checked against current state.
+    setReadingFiles((count) => count + 1);
+    const read = await readAttachments(files).finally(() => setReadingFiles((count) => count - 1));
+    setComposerFiles((current) => {
+      const merged = mergeAttachments(current.attachments, read.attachments);
+      const errors = [...new Set([...read.errors, ...merged.errors])];
+      return { attachments: merged.attachments, error: errors.join(' ') || undefined };
+    });
+  };
+
+  const removeAttachment = (id: string) =>
+    setComposerFiles((current) => ({
+      attachments: current.attachments.filter((attachment) => attachment.id !== id),
+      error: undefined
+    }));
+
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(event.clipboardData.files);
+    if (files.length === 0) return;
+    // Office apps put a rendered image of copied cells/text next to the text itself;
+    // a paste with text is a text paste, so let the browser handle it normally.
+    if (event.clipboardData.getData('text/plain').trim()) return;
+    event.preventDefault();
+    if (sending) return;
+    void attachFiles(files);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setDragActive(false);
+    if (sending) return;
+    void attachFiles(Array.from(event.dataTransfer.files));
   };
 
   const selectSkill = (skill: OddySkill) => {
@@ -899,7 +966,21 @@ export function App() {
         </section>
       )}
 
-      <form className="composer" onSubmit={handleSubmit}>
+      <form
+        className={dragActive ? 'composer drag-active' : 'composer'}
+        onSubmit={handleSubmit}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes('Files')) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = sending ? 'none' : 'copy';
+          setDragActive(!sending);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+            setDragActive(false);
+        }}
+        onDrop={handleDrop}
+      >
         <label htmlFor="question">Ask about Dataverse</label>
         <textarea
           id="question"
@@ -907,6 +988,7 @@ export function App() {
           placeholder="Ask Oddy… Enter to send, Shift+Enter for a new line."
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
+          onPaste={handlePaste}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -914,6 +996,17 @@ export function App() {
             }
           }}
         />
+
+        {attachments.length > 0 && (
+          <AttachmentChips attachments={attachments} onRemove={removeAttachment} />
+        )}
+        {composerFiles.error && <div className="error-box">{composerFiles.error}</div>}
+        {attachments.length > 0 && (
+          <small className="tool-consent">
+            Attached files are sent to your Azure OpenAI deployment with this prompt and recent
+            follow-ups. File contents are not saved to conversation history.
+          </small>
+        )}
 
         <label className="context-toggle">
           <input
@@ -978,8 +1071,42 @@ export function App() {
         {error && <div className="error-box">{error}</div>}
 
         <div className="composer-footer">
-          <span>Ctrl/⌘ + Enter to send</span>
-          <button type="submit" disabled={!question.trim() || sending || !configured}>
+          <div className="composer-attach">
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              hidden
+              accept={ATTACHMENT_ACCEPT}
+              aria-label="Attach files"
+              onChange={(event) => {
+                const files = Array.from(event.target.files || []);
+                event.target.value = '';
+                void attachFiles(files);
+              }}
+            />
+            <button
+              type="button"
+              className="attach-button"
+              title="Attach images or files (or paste / drop them)"
+              disabled={sending || attachments.length >= MAX_ATTACHMENTS}
+              onClick={() => fileInput.current?.click()}
+            >
+              📎 Attach
+            </button>
+            <span>
+              {readingFiles > 0 ? 'Reading files…' : 'Enter to send · paste or drop files'}
+            </span>
+          </div>
+          <button
+            type="submit"
+            disabled={
+              (!question.trim() && attachments.length === 0) ||
+              sending ||
+              readingFiles > 0 ||
+              !configured
+            }
+          >
             {sending ? 'Sending…' : 'Send'}
           </button>
         </div>

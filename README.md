@@ -28,6 +28,7 @@ Oddy is a Chrome Manifest V3 side-panel assistant for Dataverse data and Power A
 - Can navigate the active tab to a general list, personal/system view, or specific record
 - Keeps one shared side panel per browser window so chats survive tab switches, including opening Power Automate; Dataverse tools remain restricted to active Dataverse pages
 - Sends messages with Enter and inserts a new line with Shift+Enter
+- Attaches images (PNG, JPEG, WebP, GIF), PDFs, and text files (CSV, JSON, XML, …) to prompts via the Attach button, paste, or drag-and-drop; file contents are kept in memory only and never written to conversation history
 - Requires field-level previews for single-record changes and frozen-scope previews for bulk jobs, followed by explicit approval before writes
 - Supports query-backed bulk updates, related-record counts (including zero), uploaded-dataset creates, and static marketing-list membership across thousands of records
 - Keeps selections, source datasets, before-images, row outcomes, and approval-row samples outside model context; the model receives job metadata/counts, while full previews stay local

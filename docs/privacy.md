@@ -1,6 +1,6 @@
 # Oddy Privacy Policy
 
-**Effective date: November 13, 2026**
+**Effective date: December 2, 2026**
 
 Oddy is a browser extension that provides conversational assistance for Microsoft Dataverse and Power Automate. This policy describes the published extension's data handling and the project's privacy-policy website. The project is maintained at [github.com/ksavvopoulos/oddy](https://github.com/ksavvopoulos/oddy).
 
@@ -16,7 +16,7 @@ Depending on the features you enable and the requests you make, Oddy may handle:
 
 - **Connection settings:** your Azure endpoint, deployment name, API version, API key, system prompt, and preferences.
 - **Application context:** the active page's URL and title, Dataverse environment and app identifiers, table, record and form identifiers, selected record fields, and signed-in user time-zone and locale settings. Context may be read locally when the side panel refreshes, before a prompt is submitted.
-- **Conversation content:** prompts, assistant responses, relevant recent conversation turns, tool results, proposed changes, approval outcomes, and workflow-skill instructions.
+- **Conversation content:** prompts, images and files you attach to prompts, assistant responses, relevant recent conversation turns, tool results, proposed changes, approval outcomes, and workflow-skill instructions.
 - **Dataverse information:** records, table/column definitions, model-driven form definitions and layouts, solution and publisher metadata, relationship metadata, personal-view definitions, cloud-flow definitions and connection-reference metadata, and other information returned by enabled tools within your existing permissions.
 - **Bulk-workspace information:** uploaded CSV or JSON data, dataset names and column metadata, field mappings, frozen record selections, before-images, record versions, job checkpoints, and execution results.
 
@@ -28,7 +28,9 @@ Oddy inspects the active page to provide application context and navigation. It 
 
 Oddy uses information to answer your requests, identify and navigate Dataverse records, prepare proposed changes, run approved operations, provide reusable skills, and support local history and recovery.
 
-When you submit a prompt, Oddy sends the prompt, relevant conversation context, and included record context to the Azure OpenAI endpoint you configured. Context can include up to 24 recent visible turns, a bounded excerpt of up to 12 older user turns (20,000 characters), and structured schema and form proposal drafts so requirements survive clarification loops. Proposal drafts are not treated as evidence that a write succeeded. If you enable Dataverse tools, additional requests can send retrieved records, schema information, form layouts, flow definitions, and tool outcomes to that endpoint. Approved multi-step workflows can continue automatically with the original request and execution outcome; this can involve further AI requests.
+When you submit a prompt, Oddy sends the prompt, relevant conversation context, and included record context to the Azure OpenAI endpoint you configured. Images, PDFs, and text files you attach to a prompt are sent with that prompt and can be resent with later prompts in the same session while they belong to one of the three most recent user turns. Context can include up to 24 recent visible turns, a bounded excerpt of up to 12 older user turns (20,000 characters), and structured schema and form proposal drafts so requirements survive clarification loops. Proposal drafts are not treated as evidence that a write succeeded. If you enable Dataverse tools, additional requests can send retrieved records, schema information, form layouts, flow definitions, and tool outcomes to that endpoint. Approved multi-step workflows can continue automatically with the original request and execution outcome; this can involve further AI requests.
+
+Requests that use Dataverse tools use the Azure OpenAI Responses API with response storage enabled so that tool steps can be chained. Azure therefore stores those requests and responses, including prompts, attached files, record data, and tool results, for up to 30 days by default. Requests with Dataverse tools off do not use Responses API storage. Deleting Oddy's local history does not delete these stored copies. Actual retention, deletion, and abuse-monitoring arrangements depend on your Azure resource configuration and Microsoft's terms.
 
 The configured Azure API key is sent in authentication headers to that Azure endpoint. Oddy does not automatically insert it into chat prompts. Dataverse operations use the browser's existing signed-in session; Oddy does not ask you to enter a separate Dataverse password.
 
@@ -39,7 +41,7 @@ Requests to supported Azure endpoints use HTTPS. Microsoft's processing, retenti
 ## 4. Local storage and retention
 
 - **Settings and custom skills** are stored in `chrome.storage.local` in your Chrome profile. Oddy does not use Chrome Sync to synchronize them.
-- **The current conversation** is held for the active session. Persistent conversation history is optional and off by default. When enabled, transcripts and approval/audit information are stored locally in IndexedDB. Default history limits are 30 days and 50 conversations; you can change these settings and delete conversations.
+- **The current conversation** is held for the active session. Persistent conversation history is optional and off by default. When enabled, transcripts and approval/audit information are stored locally in IndexedDB. Attached file contents are not saved to history; only file names, types, and sizes are kept. Default history limits are 30 days and 50 conversations; you can change these settings and delete conversations.
 - **Bulk workspace data** is stored locally in a separate IndexedDB database when those features are used, even if conversation history is off. Job rows, datasets, and checkpoints have a 24-hour cleanup policy.
 
 Retention cleanup runs during relevant extension operations, such as saving history, applying history settings, or using the bulk workspace. It is not a background deletion guarantee while the browser is closed or the extension is unused. Settings and custom skills remain until changed or removed. Browser or operating-system backups can retain separate copies outside Oddy's control.

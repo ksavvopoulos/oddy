@@ -2,6 +2,7 @@ import type { BulkDatasetRecord, BulkExecutionOptions, BulkJobSummary } from './
 import type { PreparedDataverseFlowChange } from './flows/contracts';
 import type { PreparedSchemaChange } from './schema/contracts';
 import type { PreparedFormChange } from './forms/contracts';
+import type { ChatAttachment } from './attachments';
 
 export interface AzureOpenAISettings {
   endpoint: string;
@@ -84,6 +85,8 @@ export type ChatRole = 'system' | 'user' | 'assistant';
 export interface ChatMessage {
   role: ChatRole;
   content: string;
+  /** User-supplied images/files. Only meaningful on user messages. */
+  attachments?: ChatAttachment[];
 }
 
 export type DataverseMutationOperation = 'create' | 'update';

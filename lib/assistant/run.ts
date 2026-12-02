@@ -92,7 +92,8 @@ export async function runDataverseAssistant(
   );
   const conversation: AzureChatMessage[] = inputMessages.map((message) => ({
     role: message.role,
-    content: message.content
+    content: message.content,
+    ...(message.attachments?.length ? { attachments: message.attachments } : {})
   }));
   const currentPage = `${context.tableLogicalName || 'Dataverse app'}${
     context.recordId ? ` record ${context.recordId}` : ' page'

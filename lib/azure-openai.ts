@@ -1,4 +1,11 @@
 import type { AzureOpenAISettings, ChatMessage, LlmResponse } from './types';
+import {
+  hasPdfContent,
+  limitAttachmentPayload,
+  toChatCompletionContent,
+  toResponsesContent,
+  type ChatAttachment
+} from './attachments';
 
 const AZURE_OPENAI_HOST_SUFFIXES = [
   '.openai.azure.com',
@@ -29,6 +36,12 @@ export interface AzureChatMessage {
   content: string | null;
   tool_call_id?: string;
   tool_calls?: AzureToolCall[];
+  /** User attachments; serialized into multimodal content parts per API. */
+  attachments?: ChatAttachment[];
+}
+
+function toChatCompletionMessage({ attachments, ...message }: AzureChatMessage) {
+  return { ...message, content: toChatCompletionContent(message.content, attachments) };
 }
 
 export interface AzureChatCompletion {
@@ -134,8 +147,14 @@ export async function callAzureOpenAICompletion(
     throw new Error('At least one message is required.');
   }
 
+  const limitedMessages = limitAttachmentPayload(messages);
+  if (hasPdfContent(limitedMessages)) {
+    // Chat-completions file parts need newer API versions than Oddy's default; PDFs are
+    // routed through the Responses API instead, so reaching this is a programming error.
+    throw new Error('PDF attachments require the Azure OpenAI Responses API.');
+  }
   const body: Record<string, unknown> = {
-    messages,
+    messages: limitedMessages.map(toChatCompletionMessage),
     temperature: settings.temperature
   };
   if (tools?.length) {
@@ -206,6 +225,11 @@ export async function callAzureOpenAIResponses(
     messages?: AzureChatMessage[];
     input?: AzureResponseFunctionOutput[];
     previousResponseId?: string;
+    /**
+     * Server-side response storage. Defaults to true because tool rounds chain through
+     * previous_response_id; pass false for one-off requests that are never continued.
+     */
+    store?: boolean;
     tools?: AzureToolDefinition[];
   },
   signal?: AbortSignal
@@ -215,7 +239,10 @@ export async function callAzureOpenAIResponses(
   }
 
   const body: Record<string, unknown> = {
-    model: settings.deployment.trim()
+    model: settings.deployment.trim(),
+    // Explicit on purpose: Azure retains stored responses (30 days by default); see
+    // docs/privacy.md. Stored responses are required for previous_response_id chaining.
+    store: options.store ?? true
   };
 
   if (options.messages) {
@@ -224,13 +251,16 @@ export async function callAzureOpenAIResponses(
       .map((message) => message.content)
       .filter((content): content is string => Boolean(content))
       .join('\n\n');
-    const input = options.messages
-      .filter((message) => message.role !== 'system' && message.role !== 'tool')
-      .map((message) => ({
-        type: 'message',
-        role: message.role,
-        content: message.content || ''
-      }));
+    const input = limitAttachmentPayload(
+      options.messages.filter((message) => message.role !== 'system' && message.role !== 'tool')
+    ).map((message) => ({
+      type: 'message',
+      role: message.role,
+      content:
+        message.role === 'user'
+          ? toResponsesContent(message.content || '', message.attachments)
+          : message.content || ''
+    }));
     if (instructions) body.instructions = instructions;
     body.input = input;
   } else if (options.input) {
@@ -302,6 +332,16 @@ export async function callAzureOpenAI(
   messages: ChatMessage[],
   signal?: AbortSignal
 ): Promise<LlmResponse> {
+  if (hasPdfContent(limitAttachmentPayload(messages))) {
+    const response = await callAzureOpenAIResponses(
+      settings,
+      // One-off request: it is never continued, so Azure should not keep a copy of the PDF.
+      { messages, store: false },
+      signal
+    );
+    if (!response.content) throw new Error('Azure OpenAI returned an empty response.');
+    return { content: response.content };
+  }
   const completion = await callAzureOpenAICompletion(
     settings,
     messages.map((message) => ({ ...message, content: message.content })),

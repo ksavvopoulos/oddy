@@ -11,6 +11,7 @@ import { normalizeMarkdown } from './formatting';
 import { BulkJobCards } from './BulkJobCards';
 import { SchemaChangeCards } from './SchemaChangeCards';
 import { FormChangeCards } from './FormChangeCards';
+import { AttachmentChips } from './AttachmentChips';
 import type { ApprovalActions } from './useApprovals';
 
 export function TranscriptMessage({
@@ -58,7 +59,12 @@ export function TranscriptMessage({
             <BulkJobCards item={item} approvals={approvals} />
           </>
         ) : (
-          item.content
+          <>
+            {item.content}
+            {item.attachments && item.attachments.length > 0 && (
+              <AttachmentChips attachments={item.attachments} />
+            )}
+          </>
         )}
       </div>
     </article>

@@ -16,6 +16,7 @@ import type {
   OddySkillRun,
   OddySkillToolName
 } from './types';
+import { withoutAttachmentData, type ChatAttachment } from './attachments';
 
 /** Shared in-memory and persisted contracts. Keep additions optional for older histories. */
 export type ApprovalStatus = 'pending' | 'approving' | 'approved' | 'rejected' | 'error';
@@ -39,6 +40,8 @@ export interface StoredTranscriptItem {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  /** User attachments. Contents stay in memory; persisted history keeps metadata only. */
+  attachments?: ChatAttachment[];
   toolsUsed?: ToolActivity[];
   pendingMutations?: PreparedDataverseMutation[];
   pendingFlowChanges?: PreparedDataverseFlowChange[];
@@ -102,6 +105,7 @@ export function conversationMessages(
 ): import('./types').ChatMessage[] {
   return transcript.map((item) => ({
     role: item.role,
+    ...(item.role === 'user' && item.attachments?.length ? { attachments: item.attachments } : {}),
     content:
       (item.role === 'assistant' && item.toolsUsed?.length
         ? `${item.content}\n\nExtension tool audit (authoritative):\n${item.toolsUsed
@@ -120,6 +124,15 @@ export function conversationMessages(
           JSON.stringify(item.pendingFormChanges.map((change) => change.summary))
         : '')
   }));
+}
+
+/** File contents are never written to IndexedDB history; names and sizes remain visible. */
+export function transcriptForStorage(transcript: StoredTranscriptItem[]): StoredTranscriptItem[] {
+  return transcript.map((item) =>
+    item.attachments?.length
+      ? { ...item, attachments: item.attachments.map(withoutAttachmentData) }
+      : item
+  );
 }
 
 /** Restored proposals are display-only, even when an approval state was not saved. */
